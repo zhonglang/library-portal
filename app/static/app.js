@@ -119,13 +119,14 @@ function todayRows() {
 
 function todayUpdateLine(item) {
   const name = cleanCopyName(item.name) || "未填写名称";
+  const title = `${item.prefix} ｜${name}`;
   if (isEpisodeUpdated(item)) {
-    return `${item.prefix} ${name}  ${episodeLabel(item.previous_episode)} →  ${episodeLabel(item.latest_episode)}`;
+    return `${title}  ${episodeLabel(item.previous_episode)} →  ${episodeLabel(item.latest_episode)}`;
   }
   const marks = ["新增"];
   if (item.finished) marks.push("完结");
   if (item.latest_episode != null) marks.push(episodeLabel(item.latest_episode));
-  return `${item.prefix} ${name}  ${marks.join("  ")}`;
+  return `${title}  ${marks.join("  ")}`;
 }
 
 function todayUpdateText() {
