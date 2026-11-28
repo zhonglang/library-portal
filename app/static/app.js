@@ -36,6 +36,8 @@ let toastTimer = 0;
 let loading = false;
 /** @type {"today" | "yesterday"} */
 let updatesMode = "today";
+/** 打开弹层后短暂忽略关闭，避免手机同一次点击落到遮罩上立刻关掉 */
+let ignoreUpdatesCloseUntil = 0;
 
 function loose(value) {
   return value.toLowerCase().replace(/[\s《》【】[\]()（）·,，.。!！?？:：\-—_]/g, "");
@@ -381,9 +383,18 @@ function openUpdatesModal(mode) {
   updatesMode = mode;
   renderUpdatesModal();
   updatesModal.hidden = false;
+  // 手机上 touch 会在弹层出现后把同一次 click 打到 backdrop，导致「闪一下就关」
+  ignoreUpdatesCloseUntil = Date.now() + 400;
 }
 
-function closeUpdatesModal() {
+function closeUpdatesModal(event) {
+  if (Date.now() < ignoreUpdatesCloseUntil) {
+    if (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    return;
+  }
   updatesModal.hidden = true;
 }
 
@@ -441,8 +452,14 @@ document.querySelectorAll(".filters button").forEach((button) => {
 
 queryInput.addEventListener("input", render);
 refreshBtn.addEventListener("click", () => void loadItems());
-todayBtn.addEventListener("click", () => openUpdatesModal("today"));
-yesterdayBtn.addEventListener("click", () => openUpdatesModal("yesterday"));
+todayBtn.addEventListener("click", (event) => {
+  event.preventDefault();
+  openUpdatesModal("today");
+});
+yesterdayBtn.addEventListener("click", (event) => {
+  event.preventDefault();
+  openUpdatesModal("yesterday");
+});
 copyTodayButtons.forEach((button) => {
   button.addEventListener("click", () => void copyUpdates("today"));
 });
