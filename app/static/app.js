@@ -23,14 +23,19 @@ const errorBox = document.querySelector("#error");
 const toast = document.querySelector("#toast");
 const refreshBtn = document.querySelector("#refresh");
 const todayBtn = document.querySelector("#today");
-const copyTodayButtons = document.querySelectorAll("#copy-today, #copy-today-modal");
-const todayModal = document.querySelector("#today-modal");
-const todayList = document.querySelector("#today-list");
+const yesterdayBtn = document.querySelector("#yesterday");
+const copyTodayButtons = document.querySelectorAll("#copy-today");
+const updatesModal = document.querySelector("#updates-modal");
+const updatesTitle = document.querySelector("#updates-title");
+const updatesList = document.querySelector("#updates-list");
+const copyUpdatesModalBtn = document.querySelector("#copy-updates-modal");
 
 let items = [];
 let filter = "all";
 let toastTimer = 0;
 let loading = false;
+/** @type {"today" | "yesterday"} */
+let updatesMode = "today";
 
 function loose(value) {
   return value.toLowerCase().replace(/[\s《》【】[\]()（）·,，.。!！?？:：\-—_]/g, "");
@@ -87,27 +92,31 @@ function shanghaiDateKey(value) {
   }).format(date);
 }
 
-function isSameShanghaiDay(value, day = new Date()) {
-  if (!value) return false;
-  return shanghaiDateKey(value) === shanghaiDateKey(day);
+function shanghaiCalendarDayKey(daysAgo = 0) {
+  const todayKey = shanghaiDateKey(new Date());
+  const [year, month, day] = todayKey.split("-").map(Number);
+  if (![year, month, day].every(Number.isFinite)) return "";
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  utc.setUTCDate(utc.getUTCDate() - daysAgo);
+  return utc.toISOString().slice(0, 10);
 }
 
-function isEpisodeUpdated(item) {
+function isEpisodeUpdatedOn(item, dayKey) {
   if (item.previous_episode == null || item.latest_episode == null) return false;
   if (item.previous_episode === item.latest_episode) return false;
-  return isSameShanghaiDay(item.updated_at);
+  return shanghaiDateKey(item.updated_at) === dayKey;
 }
 
-function isTodayCreated(item) {
-  return isSameShanghaiDay(item.created_at);
+function isCreatedOn(item, dayKey) {
+  return shanghaiDateKey(item.created_at) === dayKey;
 }
 
 function episodeLabel(value) {
   return value == null ? "—" : `${value}`;
 }
 
-function todayRows() {
-  return items.filter((item) => isEpisodeUpdated(item) || isTodayCreated(item)).sort((left, right) => {
+function updateRowsForDay(dayKey) {
+  return items.filter((item) => isEpisodeUpdatedOn(item, dayKey) || isCreatedOn(item, dayKey)).sort((left, right) => {
     const leftKey = Number.parseInt(left.prefix, 10);
     const rightKey = Number.parseInt(right.prefix, 10);
     if (Number.isFinite(leftKey) && Number.isFinite(rightKey) && leftKey !== rightKey) {
@@ -117,10 +126,14 @@ function todayRows() {
   });
 }
 
-function todayUpdateLine(item) {
+function dayKeyForMode(mode) {
+  return shanghaiCalendarDayKey(mode === "yesterday" ? 1 : 0);
+}
+
+function updateLine(item, dayKey) {
   const name = cleanCopyName(item.name) || "未填写名称";
   const title = `${item.prefix} ｜${name}`;
-  if (isEpisodeUpdated(item)) {
+  if (isEpisodeUpdatedOn(item, dayKey)) {
     return `${title}  ${episodeLabel(item.previous_episode)} →  ${episodeLabel(item.latest_episode)}`;
   }
   const marks = ["新增"];
@@ -129,8 +142,17 @@ function todayUpdateLine(item) {
   return `${title}  ${marks.join("  ")}`;
 }
 
-function todayUpdateText() {
-  return todayRows().map(todayUpdateLine).join("\n");
+function updateTextForMode(mode) {
+  const dayKey = dayKeyForMode(mode);
+  return updateRowsForDay(dayKey).map((item) => updateLine(item, dayKey)).join("\n");
+}
+
+function emptyLabelForMode(mode) {
+  return mode === "yesterday" ? "昨天还没有更新。" : "今天还没有更新。";
+}
+
+function titleForMode(mode) {
+  return mode === "yesterday" ? "昨日更新" : "今日更新";
 }
 
 function showToast(message) {
@@ -263,14 +285,16 @@ function render() {
   }
 }
 
-function renderTodayModal() {
-  const rows = todayRows();
-  todayList.replaceChildren();
+function renderUpdatesModal() {
+  const dayKey = dayKeyForMode(updatesMode);
+  const rows = updateRowsForDay(dayKey);
+  updatesTitle.textContent = titleForMode(updatesMode);
+  updatesList.replaceChildren();
   if (rows.length === 0) {
     const empty = document.createElement("div");
     empty.className = "today-empty";
-    empty.textContent = "今天还没有更新。";
-    todayList.append(empty);
+    empty.textContent = emptyLabelForMode(updatesMode);
+    updatesList.append(empty);
     return;
   }
   for (const item of rows) {
@@ -290,7 +314,7 @@ function renderTodayModal() {
 
     const change = document.createElement("div");
     change.className = "today-change";
-    if (isEpisodeUpdated(item)) {
+    if (isEpisodeUpdatedOn(item, dayKey)) {
       const prev = document.createElement("span");
       prev.className = "today-ep today-ep-old";
       prev.textContent = episodeLabel(item.previous_episode);
@@ -349,35 +373,41 @@ function renderTodayModal() {
     actions.append(copyAll);
 
     row.append(main, actions);
-    todayList.append(row);
+    updatesList.append(row);
   }
 }
 
-function openTodayModal() {
-  renderTodayModal();
-  todayModal.hidden = false;
+function openUpdatesModal(mode) {
+  updatesMode = mode;
+  renderUpdatesModal();
+  updatesModal.hidden = false;
 }
 
-function closeTodayModal() {
-  todayModal.hidden = true;
+function closeUpdatesModal() {
+  updatesModal.hidden = true;
 }
 
-async function copyTodayUpdates() {
-  const text = todayUpdateText();
+async function copyUpdates(mode) {
+  const text = updateTextForMode(mode);
   if (!text) {
-    showToast("今天还没有更新");
+    showToast(mode === "yesterday" ? "昨天还没有更新" : "今天还没有更新");
     return;
   }
   await copyText(text);
+}
+
+function setCopyButtonsDisabled(disabled) {
+  copyTodayButtons.forEach((button) => {
+    button.disabled = disabled;
+  });
+  if (copyUpdatesModalBtn) copyUpdatesModalBtn.disabled = disabled;
 }
 
 async function loadItems() {
   loading = true;
   refreshBtn.disabled = true;
   refreshBtn.textContent = "正在刷新";
-  copyTodayButtons.forEach((button) => {
-    button.disabled = true;
-  });
+  setCopyButtonsDisabled(true);
   errorBox.hidden = true;
   render();
   try {
@@ -393,11 +423,9 @@ async function loadItems() {
     loading = false;
     refreshBtn.disabled = false;
     refreshBtn.textContent = "刷新";
-    copyTodayButtons.forEach((button) => {
-      button.disabled = false;
-    });
+    setCopyButtonsDisabled(false);
     render();
-    if (!todayModal.hidden) renderTodayModal();
+    if (!updatesModal.hidden) renderUpdatesModal();
   }
 }
 
@@ -413,15 +441,17 @@ document.querySelectorAll(".filters button").forEach((button) => {
 
 queryInput.addEventListener("input", render);
 refreshBtn.addEventListener("click", () => void loadItems());
-todayBtn.addEventListener("click", openTodayModal);
+todayBtn.addEventListener("click", () => openUpdatesModal("today"));
+yesterdayBtn.addEventListener("click", () => openUpdatesModal("yesterday"));
 copyTodayButtons.forEach((button) => {
-  button.addEventListener("click", () => void copyTodayUpdates());
+  button.addEventListener("click", () => void copyUpdates("today"));
 });
-todayModal.querySelectorAll("[data-close='today']").forEach((node) => {
-  node.addEventListener("click", closeTodayModal);
+copyUpdatesModalBtn.addEventListener("click", () => void copyUpdates(updatesMode));
+updatesModal.querySelectorAll("[data-close='updates']").forEach((node) => {
+  node.addEventListener("click", closeUpdatesModal);
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !todayModal.hidden) closeTodayModal();
+  if (event.key === "Escape" && !updatesModal.hidden) closeUpdatesModal();
 });
 
 void loadItems();

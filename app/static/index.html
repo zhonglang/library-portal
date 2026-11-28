@@ -14,7 +14,8 @@
         <div class="toolbar">
           <button type="button" id="refresh" class="tool">刷新</button>
           <button type="button" id="today" class="tool">今日更新</button>
-          <button type="button" id="copy-today" class="tool">复制更新</button>
+          <button type="button" id="copy-today" class="tool">复制今日</button>
+          <button type="button" id="yesterday" class="tool">昨日更新</button>
         </div>
       </header>
       <p id="error" class="error" hidden></p>
@@ -32,17 +33,17 @@
       <p id="count" class="count">正在读取</p>
       <div id="list" class="list"></div>
     </main>
-    <div id="today-modal" class="modal" hidden>
-      <div class="modal-backdrop" data-close="today"></div>
-      <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="today-title">
+    <div id="updates-modal" class="modal" hidden>
+      <div class="modal-backdrop" data-close="updates"></div>
+      <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="updates-title">
         <div class="modal-head">
-          <h2 id="today-title">今日更新</h2>
+          <h2 id="updates-title">今日更新</h2>
           <div class="modal-head-actions">
-            <button type="button" id="copy-today-modal" class="tool">复制更新</button>
-            <button type="button" class="modal-close" data-close="today" aria-label="关闭">×</button>
+            <button type="button" id="copy-updates-modal" class="tool">复制全部</button>
+            <button type="button" class="modal-close" data-close="updates" aria-label="关闭">×</button>
           </div>
         </div>
-        <div id="today-list" class="today-list"></div>
+        <div id="updates-list" class="today-list"></div>
       </div>
     </div>
     <div id="toast" class="toast" role="status" hidden></div>
