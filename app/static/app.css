@@ -277,17 +277,22 @@ button, input { font: inherit; }
   box-shadow: 0 8px 24px rgba(16, 24, 40, 0.16);
 }
 
-.modal[hidden] {
-  display: none;
-}
-
 .modal {
   position: fixed;
   inset: 0;
   z-index: 50;
-  display: grid;
+  display: none;
   place-items: center;
   padding: 1rem;
+}
+
+.modal.is-open,
+.modal:not([hidden]) {
+  display: grid;
+}
+
+.modal[hidden] {
+  display: none !important;
 }
 
 .modal-backdrop {

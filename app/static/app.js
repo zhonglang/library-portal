@@ -25,10 +25,15 @@ const refreshBtn = document.querySelector("#refresh");
 const todayBtn = document.querySelector("#today");
 const yesterdayBtn = document.querySelector("#yesterday");
 const copyTodayButtons = document.querySelectorAll("#copy-today");
-const updatesModal = document.querySelector("#updates-modal");
-const updatesTitle = document.querySelector("#updates-title");
-const updatesList = document.querySelector("#updates-list");
-const copyUpdatesModalBtn = document.querySelector("#copy-updates-modal");
+// 兼容旧缓存 HTML（#today-modal）与新版（#updates-modal），避免错配时整页脚本挂掉
+const updatesModal =
+  document.querySelector("#updates-modal") || document.querySelector("#today-modal");
+const updatesTitle =
+  document.querySelector("#updates-title") || document.querySelector("#today-title");
+const updatesList =
+  document.querySelector("#updates-list") || document.querySelector("#today-list");
+const copyUpdatesModalBtn =
+  document.querySelector("#copy-updates-modal") || document.querySelector("#copy-today-modal");
 
 let items = [];
 let filter = "all";
@@ -38,6 +43,7 @@ let loading = false;
 let updatesMode = "today";
 /** 打开弹层后短暂忽略关闭，避免手机同一次点击落到遮罩上立刻关掉 */
 let ignoreUpdatesCloseUntil = 0;
+let backdropPointerTimer = 0;
 
 function loose(value) {
   return value.toLowerCase().replace(/[\s《》【】[\]()（）·,，.。!！?？:：\-—_]/g, "");
@@ -288,9 +294,10 @@ function render() {
 }
 
 function renderUpdatesModal() {
+  if (!updatesList) return;
   const dayKey = dayKeyForMode(updatesMode);
   const rows = updateRowsForDay(dayKey);
-  updatesTitle.textContent = titleForMode(updatesMode);
+  if (updatesTitle) updatesTitle.textContent = titleForMode(updatesMode);
   updatesList.replaceChildren();
   if (rows.length === 0) {
     const empty = document.createElement("div");
@@ -380,14 +387,27 @@ function renderUpdatesModal() {
 }
 
 function openUpdatesModal(mode) {
+  if (!updatesModal) return;
   updatesMode = mode;
   renderUpdatesModal();
+  updatesModal.classList.add("is-open");
   updatesModal.hidden = false;
+  updatesModal.removeAttribute("hidden");
+  updatesModal.setAttribute("aria-hidden", "false");
   // 手机上 touch 会在弹层出现后把同一次 click 打到 backdrop，导致「闪一下就关」
-  ignoreUpdatesCloseUntil = Date.now() + 400;
+  ignoreUpdatesCloseUntil = Date.now() + 500;
+  const backdrop = updatesModal.querySelector(".modal-backdrop");
+  if (backdrop) {
+    backdrop.style.pointerEvents = "none";
+    window.clearTimeout(backdropPointerTimer);
+    backdropPointerTimer = window.setTimeout(() => {
+      backdrop.style.pointerEvents = "";
+    }, 500);
+  }
 }
 
 function closeUpdatesModal(event) {
+  if (!updatesModal) return;
   if (Date.now() < ignoreUpdatesCloseUntil) {
     if (event) {
       event.preventDefault();
@@ -395,7 +415,9 @@ function closeUpdatesModal(event) {
     }
     return;
   }
+  updatesModal.classList.remove("is-open");
   updatesModal.hidden = true;
+  updatesModal.setAttribute("aria-hidden", "true");
 }
 
 async function copyUpdates(mode) {
@@ -436,7 +458,7 @@ async function loadItems() {
     refreshBtn.textContent = "刷新";
     setCopyButtonsDisabled(false);
     render();
-    if (!updatesModal.hidden) renderUpdatesModal();
+    if (updatesModal && !updatesModal.hidden) renderUpdatesModal();
   }
 }
 
@@ -450,25 +472,32 @@ document.querySelectorAll(".filters button").forEach((button) => {
   });
 });
 
-queryInput.addEventListener("input", render);
-refreshBtn.addEventListener("click", () => void loadItems());
-todayBtn.addEventListener("click", (event) => {
+queryInput?.addEventListener("input", render);
+refreshBtn?.addEventListener("click", () => void loadItems());
+todayBtn?.addEventListener("click", (event) => {
   event.preventDefault();
+  event.stopPropagation();
   openUpdatesModal("today");
 });
-yesterdayBtn.addEventListener("click", (event) => {
+yesterdayBtn?.addEventListener("click", (event) => {
   event.preventDefault();
+  event.stopPropagation();
   openUpdatesModal("yesterday");
 });
 copyTodayButtons.forEach((button) => {
   button.addEventListener("click", () => void copyUpdates("today"));
 });
-copyUpdatesModalBtn.addEventListener("click", () => void copyUpdates(updatesMode));
-updatesModal.querySelectorAll("[data-close='updates']").forEach((node) => {
-  node.addEventListener("click", closeUpdatesModal);
-});
+copyUpdatesModalBtn?.addEventListener("click", () => void copyUpdates(updatesMode));
+updatesModal
+  ?.querySelectorAll("[data-close='updates'], [data-close='today']")
+  .forEach((node) => {
+    node.addEventListener("click", (event) => {
+      if (node.classList.contains("modal-backdrop") && event.target !== node) return;
+      closeUpdatesModal(event);
+    });
+  });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !updatesModal.hidden) closeUpdatesModal();
+  if (event.key === "Escape" && updatesModal && !updatesModal.hidden) closeUpdatesModal();
 });
 
 void loadItems();
