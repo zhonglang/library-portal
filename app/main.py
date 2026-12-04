@@ -30,8 +30,8 @@ class Settings(BaseSettings):
     database_url: str
     library_user_id: str = ""
     database_host_alias: str = ""
-    link_rate_limit_per_minute: int = 30
-    link_rate_limit_per_hour: int = 200
+    link_rate_limit_per_minute: int = 10
+    link_rate_limit_per_hour: int = 100
 
 
 class LinkRateLimiter:

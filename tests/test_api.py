@@ -9,8 +9,8 @@ from app import main
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://unused:unused@localhost:5432/unused")
-    monkeypatch.setenv("LINK_RATE_LIMIT_PER_MINUTE", "30")
-    monkeypatch.setenv("LINK_RATE_LIMIT_PER_HOUR", "200")
+    monkeypatch.setenv("LINK_RATE_LIMIT_PER_MINUTE", "10")
+    monkeypatch.setenv("LINK_RATE_LIMIT_PER_HOUR", "100")
     with main.link_rate_limiter._lock:
         main.link_rate_limiter._hits.clear()
 
