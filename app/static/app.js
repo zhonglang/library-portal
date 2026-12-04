@@ -1,19 +1,19 @@
 const pans = [
-  { key: "quark_url", label: "夸克网盘", tone: "quark" },
-  { key: "baidu_url", label: "百度网盘", tone: "baidu" },
-  { key: "xunlei_url", label: "迅雷网盘", tone: "xunlei" },
+  { key: "quark_url", hasKey: "has_quark", label: "夸克网盘", tone: "quark" },
+  { key: "baidu_url", hasKey: "has_baidu", label: "百度网盘", tone: "baidu" },
+  { key: "xunlei_url", hasKey: "has_xunlei", label: "迅雷网盘", tone: "xunlei" },
 ];
 
 const copyLabels = [
-  ["渡", "baidu_url"],
-  ["跨", "quark_url"],
-  ["汛", "xunlei_url"],
+  ["渡", "baidu_url", "has_baidu"],
+  ["跨", "quark_url", "has_quark"],
+  ["汛", "xunlei_url", "has_xunlei"],
 ];
 
 const todayCopyButtons = [
-  { key: "baidu_url", label: "百度", tone: "baidu" },
-  { key: "quark_url", label: "夸克", tone: "quark" },
-  { key: "xunlei_url", label: "迅雷", tone: "xunlei" },
+  { key: "baidu_url", hasKey: "has_baidu", label: "百度", tone: "baidu" },
+  { key: "quark_url", hasKey: "has_quark", label: "夸克", tone: "quark" },
+  { key: "xunlei_url", hasKey: "has_xunlei", label: "迅雷", tone: "xunlei" },
 ];
 
 const queryInput = document.querySelector("#query");
@@ -49,12 +49,12 @@ function loose(value) {
   return value.toLowerCase().replace(/[\s《》【】[\]()（）·,，.。!！?？:：\-—_]/g, "");
 }
 
-function filled(item, key) {
-  return String(item[key] || "").trim().length > 0;
+function hasLink(item, hasKey) {
+  return Boolean(item[hasKey]);
 }
 
 function linkCount(item) {
-  return pans.filter((pan) => filled(item, pan.key)).length;
+  return pans.filter((pan) => hasLink(item, pan.hasKey)).length;
 }
 
 function cleanCopyName(name) {
@@ -81,9 +81,9 @@ function progressPills(item) {
 
 function matches(item) {
   if (filter === "complete" && linkCount(item) !== pans.length) return false;
-  if (filter === "quark" && !filled(item, "quark_url")) return false;
-  if (filter === "baidu" && !filled(item, "baidu_url")) return false;
-  if (filter === "xunlei" && !filled(item, "xunlei_url")) return false;
+  if (filter === "quark" && !hasLink(item, "has_quark")) return false;
+  if (filter === "baidu" && !hasLink(item, "has_baidu")) return false;
+  if (filter === "xunlei" && !hasLink(item, "has_xunlei")) return false;
   const needle = loose(queryInput.value.trim());
   if (!needle) return true;
   return loose(item.name).includes(needle) || item.prefix.includes(queryInput.value.trim());
@@ -220,6 +220,61 @@ function copyText(text) {
   );
 }
 
+async function fetchItemLinks(itemId) {
+  const response = await fetch(`/api/items/${itemId}/links`);
+  if (response.status === 429) throw new Error("请求太频繁，请稍后再试");
+  if (response.status === 404) throw new Error("没有找到这部资源");
+  if (!response.ok) throw new Error("暂时无法读取链接");
+  return response.json();
+}
+
+async function copyItemPan(item, panKey, button) {
+  if (!item?.id || button.disabled) return;
+  const previous = button.textContent;
+  button.disabled = true;
+  button.textContent = "复制中";
+  try {
+    const links = await fetchItemLinks(item.id);
+    const url = String(links[panKey] || "").trim();
+    if (!url) {
+      showToast("暂无该网盘链接");
+      return;
+    }
+    copyText(url);
+  } catch (caught) {
+    showToast(caught instanceof Error ? caught.message : "复制失败");
+  } finally {
+    button.textContent = previous;
+    button.disabled = false;
+  }
+}
+
+async function copyItemAll(item, button) {
+  if (!item?.id || button.disabled) return;
+  const previous = button.textContent;
+  button.disabled = true;
+  button.textContent = "复制中";
+  try {
+    const links = await fetchItemLinks(item.id);
+    const lines = copyLabels
+      .map(([label, key]) => {
+        const url = String(links[key] || "").trim();
+        return url ? `${label}：${url}` : "";
+      })
+      .filter(Boolean);
+    if (lines.length === 0) {
+      showToast("暂无可用链接");
+      return;
+    }
+    copyText(lines.join("\n"));
+  } catch (caught) {
+    showToast(caught instanceof Error ? caught.message : "复制失败");
+  } finally {
+    button.textContent = previous;
+    button.disabled = false;
+  }
+}
+
 function render() {
   const visible = items.filter(matches);
   count.textContent = loading ? "正在读取" : `共 ${visible.length} 部资源`;
@@ -262,11 +317,8 @@ function render() {
     copyAll.type = "button";
     copyAll.className = "copy-all";
     copyAll.textContent = "复制全部";
-    const lines = copyLabels
-      .filter(([, key]) => filled(item, key))
-      .map(([label, key]) => `${label}：${item[key].trim()}`);
-    copyAll.disabled = lines.length === 0;
-    copyAll.addEventListener("click", () => void copyText(lines.join("\n")));
+    copyAll.disabled = linkCount(item) === 0;
+    copyAll.addEventListener("click", () => void copyItemAll(item, copyAll));
     head.append(badge, meta, copyAll);
 
     const row = document.createElement("div");
@@ -275,10 +327,9 @@ function render() {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = pan.label;
-      const url = String(item[pan.key] || "").trim();
-      if (url) {
+      if (hasLink(item, pan.hasKey)) {
         button.className = pan.tone;
-        button.addEventListener("click", () => void copyText(url));
+        button.addEventListener("click", () => void copyItemPan(item, pan.key, button));
       } else {
         button.disabled = true;
       }
@@ -361,10 +412,9 @@ function renderUpdatesModal() {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = pan.label;
-      const url = String(item[pan.key] || "").trim();
-      if (url) {
+      if (hasLink(item, pan.hasKey)) {
         button.className = pan.tone;
-        button.addEventListener("click", () => void copyText(url));
+        button.addEventListener("click", () => void copyItemPan(item, pan.key, button));
       } else {
         button.disabled = true;
       }
@@ -374,11 +424,8 @@ function renderUpdatesModal() {
     copyAll.type = "button";
     copyAll.className = "all";
     copyAll.textContent = "全部复制";
-    const lines = copyLabels
-      .filter(([, key]) => filled(item, key))
-      .map(([label, key]) => `${label}：${item[key].trim()}`);
-    copyAll.disabled = lines.length === 0;
-    copyAll.addEventListener("click", () => void copyText(lines.join("\n")));
+    copyAll.disabled = linkCount(item) === 0;
+    copyAll.addEventListener("click", () => void copyItemAll(item, copyAll));
     actions.append(copyAll);
 
     row.append(main, actions);
