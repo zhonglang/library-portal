@@ -132,3 +132,41 @@ def test_link_rate_limiter_sliding_window():
         # Five hits inside the hour window but outside the last minute.
         limiter._hits["ip-c"] = deque([now - 120, now - 110, now - 100, now - 90, now - 80])
     assert limiter.allow("ip-c", per_minute=10, per_hour=5) is False
+
+
+def test_item_links_strips_trailing_hash_only_for_xunlei(monkeypatch):
+    cases = {
+        1: {
+            "baidu_url": "https://pan.baidu.com/s/abc#",
+            "quark_url": "https://pan.quark.cn/s/xyz#",
+            "xunlei_url": "https://pan.xunlei.com/s/VO123?pwd=abcd#",
+        },
+        2: {
+            "baidu_url": "",
+            "quark_url": "",
+            "xunlei_url": "https://pan.xunlei.com/s/VO123?pwd=abcd",
+        },
+        3: {
+            "baidu_url": "",
+            "quark_url": "",
+            "xunlei_url": "https://pan.xunlei.com/s/VO123#keep",
+        },
+    }
+    monkeypatch.setattr(main, "load_item_links", lambda _settings, item_id: cases.get(item_id))
+    client = TestClient(main.app)
+
+    r1 = client.get("/api/items/1/links")
+    assert r1.status_code == 200
+    assert r1.json() == {
+        "baidu_url": "https://pan.baidu.com/s/abc#",
+        "quark_url": "https://pan.quark.cn/s/xyz#",
+        "xunlei_url": "https://pan.xunlei.com/s/VO123?pwd=abcd",
+    }
+
+    r2 = client.get("/api/items/2/links")
+    assert r2.status_code == 200
+    assert r2.json()["xunlei_url"] == "https://pan.xunlei.com/s/VO123?pwd=abcd"
+
+    r3 = client.get("/api/items/3/links")
+    assert r3.status_code == 200
+    assert r3.json()["xunlei_url"] == "https://pan.xunlei.com/s/VO123#keep"

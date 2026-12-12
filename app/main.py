@@ -98,6 +98,17 @@ def _normalize_text(row: dict, keys: tuple[str, ...]) -> None:
             row[key] = ""
 
 
+def _clean_link(key: str, raw: object) -> str:
+    url = str(raw or "").strip()
+    if key == "xunlei_url" and url.endswith("#"):
+        url = url[:-1].rstrip()
+    return url
+
+
+def _clean_links(data: dict[str, object]) -> dict[str, str]:
+    return {key: _clean_link(key, data.get(key)) for key in URL_KEYS}
+
+
 def _public_item(row: dict) -> dict:
     _normalize_timestamps(row)
     _normalize_text(row, ("name", "prefix", *URL_KEYS))
@@ -112,7 +123,7 @@ def _public_item(row: dict) -> dict:
         "updated_at": row["updated_at"],
     }
     for url_key, has_key in HAS_KEYS.items():
-        item[has_key] = bool(str(row.get(url_key) or "").strip())
+        item[has_key] = bool(_clean_link(url_key, row.get(url_key)))
     return item
 
 
@@ -154,7 +165,7 @@ def load_item_links(settings: Settings, item_id: int) -> dict[str, str] | None:
             columns = [column.name for column in cur.description]
             data = dict(zip(columns, row, strict=True))
     _normalize_text(data, URL_KEYS)
-    return {key: str(data.get(key) or "").strip() for key in URL_KEYS}
+    return _clean_links(data)
 
 
 def client_ip(request: Request) -> str:
@@ -219,4 +230,4 @@ def item_links(item_id: int, request: Request) -> JSONResponse:
         raise HTTPException(status_code=503, detail="暂时无法读取资源") from exc
     if links is None:
         raise HTTPException(status_code=404, detail="没有找到这部资源")
-    return JSONResponse(links, headers={"Cache-Control": "no-store"})
+    return JSONResponse(_clean_links(links), headers={"Cache-Control": "no-store"})

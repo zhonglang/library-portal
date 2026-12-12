@@ -228,6 +228,14 @@ async function fetchItemLinks(itemId) {
   return response.json();
 }
 
+function formatCopyUrl(panKey, rawUrl) {
+  const url = String(rawUrl || "").trim();
+  if (panKey === "xunlei_url" && url.endsWith("#")) {
+    return url.slice(0, -1).trimEnd();
+  }
+  return url;
+}
+
 async function copyItemPan(item, panKey, button) {
   if (!item?.id || button.disabled) return;
   const previous = button.textContent;
@@ -235,7 +243,7 @@ async function copyItemPan(item, panKey, button) {
   button.textContent = "复制中";
   try {
     const links = await fetchItemLinks(item.id);
-    const url = String(links[panKey] || "").trim();
+    const url = formatCopyUrl(panKey, links[panKey]);
     if (!url) {
       showToast("暂无该网盘链接");
       return;
@@ -258,7 +266,7 @@ async function copyItemAll(item, button) {
     const links = await fetchItemLinks(item.id);
     const lines = copyLabels
       .map(([label, key]) => {
-        const url = String(links[key] || "").trim();
+        const url = formatCopyUrl(key, links[key]);
         return url ? `${label}：${url}` : "";
       })
       .filter(Boolean);
