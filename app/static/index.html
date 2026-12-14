@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>AI漫剧网盘资源库</title>
-    <link rel="stylesheet" href="/static/app.css?v=20261128c" />
+    <link rel="stylesheet" href="/static/app.css?v=20261214a" />
   </head>
   <body>
     <main class="page">
@@ -46,7 +46,21 @@
         <div id="updates-list" class="today-list"></div>
       </div>
     </div>
+    <div id="copy-fallback-modal" class="modal modal-top" hidden>
+      <div class="modal-backdrop" data-close="copy-fallback"></div>
+      <div class="modal-panel copy-fallback-panel" role="dialog" aria-modal="true" aria-labelledby="copy-fallback-title">
+        <div class="modal-head">
+          <h2 id="copy-fallback-title">复制链接</h2>
+          <button type="button" class="modal-close" data-close="copy-fallback" aria-label="关闭">×</button>
+        </div>
+        <p id="copy-fallback-desc" class="copy-fallback-desc">当前手机浏览器限制了自动复制，请点击下方按钮一键复制，或长按文本框手动复制。</p>
+        <textarea id="copy-fallback-text" class="copy-fallback-text" readonly rows="4" aria-label="待复制的链接内容"></textarea>
+        <div class="copy-fallback-actions">
+          <button type="button" id="copy-fallback-btn" class="copy-fallback-btn">一键复制</button>
+        </div>
+      </div>
+    </div>
     <div id="toast" class="toast" role="status" hidden></div>
-    <script src="/static/app.js?v=20261212a"></script>
+    <script src="/static/app.js?v=20261214a"></script>
   </body>
 </html>

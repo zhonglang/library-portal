@@ -267,7 +267,7 @@ button, input { font: inherit; }
   position: fixed;
   top: 1.25rem;
   left: 50%;
-  z-index: 40;
+  z-index: 70;
   transform: translateX(-50%);
   border-radius: 999px;
   background: #12b76a;
@@ -284,6 +284,10 @@ button, input { font: inherit; }
   display: none;
   place-items: center;
   padding: 1rem;
+}
+
+.modal-top {
+  z-index: 60;
 }
 
 .modal.is-open,
@@ -501,4 +505,58 @@ button, input { font: inherit; }
 
 @media (min-width: 640px) {
   .pans { grid-template-columns: repeat(3, 1fr); }
+}
+
+.copy-fallback-panel {
+  width: min(28rem, 100%);
+}
+
+.copy-fallback-desc {
+  margin: 0 0 0.75rem;
+  color: #667085;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.copy-fallback-text {
+  display: block;
+  width: 100%;
+  min-height: 5.5rem;
+  box-sizing: border-box;
+  border: 1px solid #d0d5dd;
+  border-radius: 0.75rem;
+  background: #f9fafb;
+  color: #1f2430;
+  padding: 0.75rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  resize: none;
+  word-break: break-all;
+}
+
+.copy-fallback-text:focus {
+  outline: 2px solid #2f6fed;
+  outline-offset: 1px;
+  background: #fff;
+}
+
+.copy-fallback-actions {
+  margin-top: 0.9rem;
+}
+
+.copy-fallback-btn {
+  width: 100%;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: #1f2430;
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.copy-fallback-btn:active {
+  opacity: 0.9;
 }

@@ -34,8 +34,14 @@ const updatesList =
   document.querySelector("#updates-list") || document.querySelector("#today-list");
 const copyUpdatesModalBtn =
   document.querySelector("#copy-updates-modal") || document.querySelector("#copy-today-modal");
+const copyFallbackModal = document.querySelector("#copy-fallback-modal");
+const copyFallbackTitle = document.querySelector("#copy-fallback-title");
+const copyFallbackText = document.querySelector("#copy-fallback-text");
+const copyFallbackBtn = document.querySelector("#copy-fallback-btn");
 
 let items = [];
+/** @type {Map<number, {baidu_url: string, quark_url: string, xunlei_url: string}>} */
+const linksCache = new Map();
 let filter = "all";
 let toastTimer = 0;
 let loading = false;
@@ -44,6 +50,9 @@ let updatesMode = "today";
 /** 打开弹层后短暂忽略关闭，避免手机同一次点击落到遮罩上立刻关掉 */
 let ignoreUpdatesCloseUntil = 0;
 let backdropPointerTimer = 0;
+let ignoreFallbackCloseUntil = 0;
+let fallbackBackdropTimer = 0;
+let pendingFallbackText = "";
 
 function loose(value) {
   return value.toLowerCase().replace(/[\s《》【】[\]()（）·,，.。!！?？:：\-—_]/g, "");
@@ -172,10 +181,19 @@ function showToast(message) {
   }, 1800);
 }
 
+class EmptyLinkError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "EmptyLinkError";
+  }
+}
+
 function copyByCommand(text) {
   const mark = document.createElement("textarea");
   mark.value = text;
   mark.setAttribute("readonly", "");
+  mark.contentEditable = "true";
+  mark.readOnly = true;
   mark.style.position = "fixed";
   mark.style.top = "0";
   mark.style.left = "0";
@@ -186,11 +204,22 @@ function copyByCommand(text) {
   mark.style.outline = "none";
   mark.style.boxShadow = "none";
   mark.style.background = "transparent";
-  mark.style.fontSize = "12pt";
+  mark.style.opacity = "0";
+  mark.style.fontSize = "16px";
   const selection = document.getSelection();
   const saved = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
   document.body.appendChild(mark);
-  mark.focus();
+  try {
+    mark.focus({ preventScroll: true });
+  } catch {
+    mark.focus();
+  }
+  const range = document.createRange();
+  range.selectNodeContents(mark);
+  if (selection) {
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
   mark.select();
   mark.setSelectionRange(0, mark.value.length);
   let ok = false;
@@ -207,16 +236,67 @@ function copyByCommand(text) {
   return ok;
 }
 
-function copyText(text) {
+function openCopyFallbackModal(title, text) {
+  if (!copyFallbackModal || !copyFallbackText) {
+    showToast("复制失败");
+    return;
+  }
+  pendingFallbackText = text;
+  if (copyFallbackTitle) copyFallbackTitle.textContent = title || "复制链接";
+  copyFallbackText.value = text;
+  copyFallbackModal.classList.add("is-open");
+  copyFallbackModal.hidden = false;
+  copyFallbackModal.removeAttribute("hidden");
+  copyFallbackModal.setAttribute("aria-hidden", "false");
+  ignoreFallbackCloseUntil = Date.now() + 450;
+  const backdrop = copyFallbackModal.querySelector(".modal-backdrop");
+  if (backdrop) {
+    backdrop.style.pointerEvents = "none";
+    window.clearTimeout(fallbackBackdropTimer);
+    fallbackBackdropTimer = window.setTimeout(() => {
+      backdrop.style.pointerEvents = "";
+    }, 450);
+  }
+}
+
+function closeCopyFallbackModal(event) {
+  if (!copyFallbackModal) return;
+  if (event && Date.now() < ignoreFallbackCloseUntil) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
+  copyFallbackModal.classList.remove("is-open");
+  copyFallbackModal.hidden = true;
+  copyFallbackModal.setAttribute("aria-hidden", "true");
+}
+
+function copyTextNow(text, fallbackTitle = "复制链接", { allowFallbackModal = true } = {}) {
   const commandOk = copyByCommand(text);
   const write = window.isSecureContext ? navigator.clipboard?.writeText?.bind(navigator.clipboard) : null;
   if (!write) {
-    showToast(commandOk ? "已复制" : "复制失败");
-    return;
+    if (commandOk) {
+      showToast("已复制");
+      return Promise.resolve(true);
+    }
+    if (allowFallbackModal) openCopyFallbackModal(fallbackTitle, text);
+    else showToast("请长按上方文本框手动复制");
+    return Promise.resolve(false);
   }
-  write(text).then(
-    () => showToast("已复制"),
-    () => showToast(commandOk ? "已复制" : "复制失败"),
+  return write(text).then(
+    () => {
+      showToast("已复制");
+      return true;
+    },
+    () => {
+      if (commandOk) {
+        showToast("已复制");
+        return true;
+      }
+      if (allowFallbackModal) openCopyFallbackModal(fallbackTitle, text);
+      else showToast("请长按上方文本框手动复制");
+      return false;
+    },
   );
 }
 
@@ -225,7 +305,9 @@ async function fetchItemLinks(itemId) {
   if (response.status === 429) throw new Error("请求太频繁，请稍后再试");
   if (response.status === 404) throw new Error("没有找到这部资源");
   if (!response.ok) throw new Error("暂时无法读取链接");
-  return response.json();
+  const data = await response.json();
+  linksCache.set(itemId, data);
+  return data;
 }
 
 function formatCopyUrl(panKey, rawUrl) {
@@ -236,51 +318,94 @@ function formatCopyUrl(panKey, rawUrl) {
   return url;
 }
 
-async function copyItemPan(item, panKey, button) {
-  if (!item?.id || button.disabled) return;
-  const previous = button.textContent;
-  button.disabled = true;
-  button.textContent = "复制中";
-  try {
-    const links = await fetchItemLinks(item.id);
-    const url = formatCopyUrl(panKey, links[panKey]);
-    if (!url) {
-      showToast("暂无该网盘链接");
-      return;
-    }
-    copyText(url);
-  } catch (caught) {
-    showToast(caught instanceof Error ? caught.message : "复制失败");
-  } finally {
-    button.textContent = previous;
-    button.disabled = false;
-  }
+function extractPanText(links, panKey) {
+  const url = formatCopyUrl(panKey, links[panKey]);
+  if (!url) throw new EmptyLinkError("暂无该网盘链接");
+  return url;
 }
 
-async function copyItemAll(item, button) {
+function extractAllText(links) {
+  const lines = copyLabels
+    .map(([label, key]) => {
+      const url = formatCopyUrl(key, links[key]);
+      return url ? `${label}：${url}` : "";
+    })
+    .filter(Boolean);
+  if (lines.length === 0) throw new EmptyLinkError("暂无可用链接");
+  return lines.join("\n");
+}
+
+function copyItemWithResolver(item, button, fallbackTitle, extractText) {
   if (!item?.id || button.disabled) return;
+
+  // 第 2 层：已缓存则直接在同步点击栈内复制，避免经过 await 丢失手机端用户手势
+  const cached = linksCache.get(item.id);
+  if (cached) {
+    try {
+      const text = extractText(cached);
+      void copyTextNow(text, fallbackTitle);
+    } catch (caught) {
+      showToast(caught instanceof Error ? caught.message : "复制失败");
+    }
+    return;
+  }
+
   const previous = button.textContent;
   button.disabled = true;
   button.textContent = "复制中";
-  try {
-    const links = await fetchItemLinks(item.id);
-    const lines = copyLabels
-      .map(([label, key]) => {
-        const url = formatCopyUrl(key, links[key]);
-        return url ? `${label}：${url}` : "";
-      })
-      .filter(Boolean);
-    if (lines.length === 0) {
-      showToast("暂无可用链接");
-      return;
+
+  const textPromise = fetchItemLinks(item.id).then((links) => extractText(links));
+  // 第 1 层：iOS Safari / 现代移动端浏览器支持在同步手势内向 ClipboardItem 传入 Promise<Blob>
+  let clipboardWritePromise = null;
+  if (
+    window.isSecureContext &&
+    typeof navigator.clipboard?.write === "function" &&
+    typeof window.ClipboardItem === "function"
+  ) {
+    try {
+      const blobPromise = textPromise.then((text) => new Blob([text], { type: "text/plain" }));
+      clipboardWritePromise = navigator.clipboard.write([
+        new window.ClipboardItem({ "text/plain": blobPromise }),
+      ]);
+      // 防止 textPromise 失败时产生未捕获的 Promise rejection
+      clipboardWritePromise.catch(() => {});
+    } catch {
+      clipboardWritePromise = null;
     }
-    copyText(lines.join("\n"));
-  } catch (caught) {
-    showToast(caught instanceof Error ? caught.message : "复制失败");
-  } finally {
-    button.textContent = previous;
-    button.disabled = false;
   }
+
+  (async () => {
+    try {
+      const text = await textPromise;
+      if (clipboardWritePromise) {
+        try {
+          await clipboardWritePromise;
+          showToast("已复制");
+          return;
+        } catch {
+          // 降级到 writeText / execCommand，若都被拦截则弹第 3 层一键复制兜底弹窗
+        }
+      }
+      await copyTextNow(text, fallbackTitle);
+    } catch (caught) {
+      showToast(caught instanceof Error ? caught.message : "复制失败");
+    } finally {
+      button.textContent = previous;
+      button.disabled = false;
+    }
+  })();
+}
+
+function copyItemPan(item, panKey, button) {
+  const name = cleanCopyName(item?.name) || "复制链接";
+  const pan = pans.find((row) => row.key === panKey);
+  const title = pan ? `${name} · ${pan.label}` : name;
+  copyItemWithResolver(item, button, title, (links) => extractPanText(links, panKey));
+}
+
+function copyItemAll(item, button) {
+  const name = cleanCopyName(item?.name) || "复制全部链接";
+  copyItemWithResolver(item, button, `${name} · 全部链接`, extractAllText);
 }
 
 function render() {
@@ -475,13 +600,13 @@ function closeUpdatesModal(event) {
   updatesModal.setAttribute("aria-hidden", "true");
 }
 
-async function copyUpdates(mode) {
+function copyUpdates(mode) {
   const text = updateTextForMode(mode);
   if (!text) {
     showToast(mode === "yesterday" ? "昨天还没有更新" : "今天还没有更新");
     return;
   }
-  await copyText(text);
+  void copyTextNow(text, titleForMode(mode));
 }
 
 function setCopyButtonsDisabled(disabled) {
@@ -502,6 +627,7 @@ async function loadItems() {
     const response = await fetch("/api/items");
     if (!response.ok) throw new Error("暂时无法读取资源");
     items = await response.json();
+    linksCache.clear();
     errorBox.hidden = true;
   } catch (caught) {
     items = [];
@@ -551,8 +677,29 @@ updatesModal
       closeUpdatesModal(event);
     });
   });
+copyFallbackBtn?.addEventListener("click", () => {
+  if (!pendingFallbackText) return;
+  void copyTextNow(pendingFallbackText, "复制链接", { allowFallbackModal: false }).then((ok) => {
+    if (ok) closeCopyFallbackModal();
+  });
+});
+copyFallbackText?.addEventListener("click", () => {
+  copyFallbackText.select();
+  copyFallbackText.setSelectionRange(0, copyFallbackText.value.length);
+});
+copyFallbackModal?.querySelectorAll("[data-close='copy-fallback']").forEach((node) => {
+  node.addEventListener("click", (event) => {
+    if (node.classList.contains("modal-backdrop") && event.target !== node) return;
+    closeCopyFallbackModal(event);
+  });
+});
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && updatesModal && !updatesModal.hidden) closeUpdatesModal();
+  if (event.key !== "Escape") return;
+  if (copyFallbackModal && !copyFallbackModal.hidden) {
+    closeCopyFallbackModal();
+    return;
+  }
+  if (updatesModal && !updatesModal.hidden) closeUpdatesModal();
 });
 
 void loadItems();
